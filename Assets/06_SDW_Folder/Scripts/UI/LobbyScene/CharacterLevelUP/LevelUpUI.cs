@@ -41,6 +41,9 @@ namespace SDW
         [SerializeField] private Button _levelUpButton;
         [SerializeField] private Button _backButton;
 
+        [Header("Fill Speed")]
+        [SerializeField] private float _fillSpeed = 0.5f; // 초당 50% (= 0.5)
+
         public Action<UIName> OnUIOpenRequested;
         public Action<UIName> OnUICloseRequested;
         public Action<string, int> OnRecipeButtonClicked;

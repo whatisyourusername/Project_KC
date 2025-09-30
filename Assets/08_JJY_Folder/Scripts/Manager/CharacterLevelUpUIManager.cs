@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using SDW;
 using System;
 using KSH;
+using DG.Tweening;
 
 namespace JJY
 {
@@ -266,6 +267,8 @@ namespace JJY
                 return;
             }
             levelUpButton.interactable = true;
+
+            if (curlevel >= 30) _currentEXP.text = "Max";
         }
 
         private string GetDescription(CharacterSkillDataSO skillData, CharacterState characterState)
@@ -359,14 +362,24 @@ namespace JJY
 
         private void InitItemBar()
         {
+            // 기본적으로 버튼과 슬라이더 활성화
+            useItemBtn.gameObject.SetActive(true);
+            itemBarSlider.gameObject.SetActive(true);
+            useItemBtn.interactable = true;
+            itemBarSlider.interactable = true;
+            levelUpButton.interactable = true;
+
+            // 아이템 보유량이 0이면 사용 불가 처리
             if (selectedItemMaxCount <= 0)
             {
                 if (addedExpText.gameObject.activeSelf) addedExpText.gameObject.SetActive(false);
                 if (addedLevelText.gameObject.activeSelf) addedLevelText.gameObject.SetActive(false);
+
+                useItemBtn.interactable = false;
+                itemBarSlider.interactable = false;
+                levelUpButton.interactable = false;
                 return;
             }
-            useItemBtn.gameObject.SetActive(true);
-            itemBarSlider.gameObject.SetActive(true);
 
             itemBarSlider.wholeNumbers = true;
             itemBarSlider.minValue = 1;
@@ -378,54 +391,73 @@ namespace JJY
             useItemCountText.text = $"{selectedItemUseCount} / {selectedItemMaxCount}";
 
             InitItemCountText();
-        }
 
+            // 선택된 캐릭터 레벨 확인 후 30레벨이면 버튼 비활성화
+            if (selectedCharacterData != null)
+            {
+                int curLevel = GameManager.Instance.CharacterData.CharEnNameLevel[selectedCharacterData._chaBaseData.ChaEnName];
+                if (curLevel >= 30)
+                {
+                    useItemBtn.interactable = false;
+                    itemBarSlider.interactable = false;
+                    levelUpButton.interactable = false;
+                    addedExpText.text = "MAX";
+                    addedLevelText.text = "MAX";
+                    itemBar.fillAmount = 1f;
+                }
+            }
+
+            // 슬라이더 값 반영
+            ItemSlideUpdate(itemBarSlider.value);
+        }
         #endregion
 
         #region 아이템 사용
-
         public void ItemSlideUpdate(float value)
         {
             if (selectedItemMaxCount <= 0 || selectedCharacterData == null) return;
 
-            selectedItemUseCount = Mathf.Clamp(Mathf.RoundToInt(value), 1, selectedItemMaxCount);
+            var chaKey = selectedCharacterData._chaBaseData;
+            int curLevel = GameManager.Instance.CharacterData.CharEnNameLevel[chaKey.ChaEnName];
 
+            // 30레벨 이상 처리
+            if (curLevel >= 30)
+            {
+                addedExpText.text = "MAX";
+                addedLevelText.text = "MAX";
+                itemBar.fillAmount = 1f;
+                useItemBtn.interactable = false;
+                itemBarSlider.interactable = false;
+                levelUpButton.interactable = false;
+                return;
+            }
+
+            // 슬라이더 값 계산
+            selectedItemUseCount = Mathf.Clamp(Mathf.RoundToInt(value), 1, selectedItemMaxCount);
             itemBar.fillAmount = (float)selectedItemUseCount / selectedItemMaxCount;
             useItemCountText.text = $"{selectedItemUseCount} / {selectedItemMaxCount}";
 
             if (!itemExpTable.TryGetValue(selectedItem, out int perItemExp))
                 perItemExp = 0;
+
             int gainedExp = perItemExp * selectedItemUseCount;
 
-            if (!addedExpText.gameObject.activeSelf) addedExpText.gameObject.SetActive(true);
-
+            addedExpText.gameObject.SetActive(true);
+            addedLevelText.gameObject.SetActive(true);
             addedExpText.text = $"+{gainedExp}";
 
-            var chaKey = selectedCharacterData._chaBaseData;
-            int curExp = GameManager.Instance.CharacterData.CharEnNameExp[chaKey.ChaEnName];
-            int curLevel;
-
-            if (!GameManager.Instance.CharacterData.CharEnNameLevel.TryGetValue(chaKey.ChaEnName, out curLevel))
-            {
-                curLevel = selectedCharacterData._chaLv;
-            }
-
-            previewExp = curExp;
+            previewExp = GameManager.Instance.CharacterData.CharEnNameExp[chaKey.ChaEnName];
             previewLevel = curLevel;
             remainingExp = gainedExp;
             int levelUpCount = 0;
 
-            while (remainingExp > 0)
+            // 경험치 미리보기 계산
+            while (remainingExp > 0 && previewLevel < 30)
             {
                 if (!GameManager.Instance.CharacterData.ChaLevelUpStatData.TryGetValue(previewLevel, out var levelData))
-                {
-                    Debug.LogWarning($"Level data 오류 {previewLevel}. 경험치 증가 while문 break");
                     break;
-                }
 
-                int maxExpForLevel = levelData.ChaLevelPoint;
-                int needToNext = Mathf.Max(0, maxExpForLevel - previewExp);
-
+                int needToNext = Mathf.Max(0, levelData.ChaLevelPoint - previewExp);
                 if (remainingExp >= needToNext && needToNext > 0)
                 {
                     remainingExp -= needToNext;
@@ -440,70 +472,54 @@ namespace JJY
                 }
             }
 
+            // 게이지 계산
             float previewFill = 0f;
-            if (GameManager.Instance.CharacterData.ChaLevelUpStatData.TryGetValue(previewLevel, out var finalLevelData))
+            if (previewLevel >= 30)
+            {
+                previewFill = 1f;
+                levelUpCount = 0;
+            }
+            else if (GameManager.Instance.CharacterData.ChaLevelUpStatData.TryGetValue(previewLevel, out var finalLevelData))
             {
                 previewFill = finalLevelData.ChaLevelPoint > 0 ? (float)previewExp / finalLevelData.ChaLevelPoint : 0f;
             }
             expBar.fillAmount = Mathf.Clamp01(previewFill);
 
-            if (!addedLevelText.gameObject.activeSelf)
-            {
-                addedLevelText.gameObject.SetActive(true);
-            }
-
-            if (addedExpText.gameObject.activeSelf && previewLevel > 30)
-                addedExpText.gameObject.SetActive(false);
-            if (addedLevelText.gameObject.activeSelf && previewLevel > 30 &&
-                GameManager.Instance.CharacterData.CharEnNameExp[selectedCharacterData._chaBaseData.ChaEnName] + gainedExp >
-                GameManager.Instance.CharacterData
-                    .ChaLevelUpStatData[
-                        GameManager.Instance.CharacterData.CharEnNameLevel[selectedCharacterData._chaBaseData.ChaEnName]]
-                    .ChaLevelPoint)
-                addedLevelText.gameObject.SetActive(false);
-
-            addedLevelText.text = levelUpCount > 0 ? $"+{levelUpCount}" : "";
+            addedLevelText.text = previewLevel >= 30 ? "Max" : (levelUpCount > 0 ? $"+{levelUpCount}" : "");
+            levelUpButton.interactable = previewLevel < 30;
         }
 
         public void UseItem()
         {
+            backButton.interactable = false;
+
             if (selectedItem == null || selectedItemUseCount <= 0) return;
 
-            if (previewLevel > 30) previewLevel = 30;
-            int level = previewLevel;
-            int exp = previewExp;
+            var chaKey = selectedCharacterData._chaBaseData;
+            int curLevel = GameManager.Instance.CharacterData.CharEnNameLevel[chaKey.ChaEnName];
+
+            // 30레벨 이상이면 아이템 사용 금지
+            if (curLevel >= 30)
+            {
+                Debug.Log("이미 30레벨, 아이템 사용 불가");
+                return;
+            }
 
             useItemBtn.gameObject.SetActive(false);
             itemBarSlider.gameObject.SetActive(false);
 
-            int gainedExp;
-            if (selectedItem == _coin.beek) gainedExp = itemExpTable[_coin.beek] * selectedItemUseCount;
-            else if (selectedItem == _coin.fineDining) gainedExp = itemExpTable[_coin.fineDining] * selectedItemUseCount;
-            else if (selectedItem == _coin.masterChef) gainedExp = itemExpTable[_coin.masterChef] * selectedItemUseCount;
-            else gainedExp = 0;
+            // 선택된 아이템 경험치 계산
+            int gainedExp = itemExpTable.ContainsKey(selectedItem) ? itemExpTable[selectedItem] * selectedItemUseCount : 0;
+            if (gainedExp <= 0) return;
 
-            if (gainedExp <= 0 ||
-                GameManager.Instance.CharacterData.CharEnNameLevel[selectedCharacterData._chaBaseData.ChaEnName] == 30 &&
-                GameManager.Instance.CharacterData.CharEnNameExp[selectedCharacterData._chaBaseData.ChaEnName] + gainedExp >
-                GameManager.Instance.CharacterData
-                    .ChaLevelUpStatData[
-                        GameManager.Instance.CharacterData.CharEnNameLevel[selectedCharacterData._chaBaseData.ChaEnName]]
-                    .ChaLevelPoint)
-                return;
-
-            _coin.SubtractRecipeItem(selectedItem, selectedItemUseCount);
-
+            // 경험치 반영
             StartCoroutine(AddExpRoutine(gainedExp));
 
             addedExpText.gameObject.SetActive(false);
             addedLevelText.gameObject.SetActive(false);
 
-            GameManager.Instance.CharacterData.SetCharLevel(selectedCharacterData._chaBaseData.ChaEnName, level);
-            GameManager.Instance.CharacterData.SetCharExp(selectedCharacterData._chaBaseData.ChaEnName, exp);
-            Debug.Log($"{GameManager.Instance.CharacterData.CharEnNameExp[selectedCharacterData._chaBaseData.ChaEnName]}");
             previewExp = 0;
         }
-
         private IEnumerator AddExpRoutine(int gainedExp)
         {
             beekBtn.interactable = false;
@@ -514,44 +530,81 @@ namespace JJY
             int curExp = GameManager.Instance.CharacterData.CharEnNameExp[chaKey.ChaEnName];
             int curLevel = GameManager.Instance.CharacterData.CharEnNameLevel[chaKey.ChaEnName];
 
-            if (!GameManager.Instance.CharacterData.ChaLevelUpStatData.ContainsKey(curLevel))
+            int finalExp = curExp + gainedExp;
+            int finalLevel = curLevel;
+
+            while (GameManager.Instance.CharacterData.ChaLevelUpStatData.ContainsKey(finalLevel) &&
+                   finalExp >= GameManager.Instance.CharacterData.ChaLevelUpStatData[finalLevel].ChaLevelPoint &&
+                   finalLevel < 30)
             {
-                Debug.LogWarning("levelData 오류 " + curLevel);
+                finalExp -= GameManager.Instance.CharacterData.ChaLevelUpStatData[finalLevel].ChaLevelPoint;
+                finalLevel++;
             }
 
-            while (gainedExp > 0)
+            // 레벨업 애니메이션
+            while (curLevel < finalLevel && curLevel < 30)
+            {
+                yield return expBar.DOFillAmount(1f, 0.5f).WaitForCompletion();
+
+                curLevel++;
+                curExp = 0;
+                _classLevelText.text = $"{curLevel}";
+                _currentEXP.text = $"0 / {GameManager.Instance.CharacterData.ChaLevelUpStatData[curLevel].ChaLevelPoint}";
+                expBar.fillAmount = 0f;
+
+                GameManager.Instance.DailyQuest.CompleteQuestInLobbyScene(QuestType.CharacterLevelUp, 1);
+                GameManager.Instance.Firebase.SetQuestState(QuestType.CharacterLevelUp, true, 1);
+            }
+
+            // 최종 레벨 경험치 반영
+            if (curLevel < 30)
             {
                 var levelData = GameManager.Instance.CharacterData.ChaLevelUpStatData[curLevel];
+                float targetFill = (float)finalExp / levelData.ChaLevelPoint;
+                yield return expBar.DOFillAmount(targetFill, 0.5f).WaitForCompletion();
 
-                int maxExp = levelData.ChaLevelPoint;
-
-                curExp += 250;
-                gainedExp -= 250;
-
-                if (curExp >= maxExp)
-                {
-                    curExp = 0;
-                    curLevel++;
-
-                    if (curLevel > 30) yield break;
-
-                    GameManager.Instance.DailyQuest.CompleteQuestInLobbyScene(QuestType.CharacterLevelUp, 1);
-                    GameManager.Instance.Firebase.SetQuestState(QuestType.CharacterLevelUp, true, 1);
-                }
-
-                var newLevelData = GameManager.Instance.CharacterData.ChaLevelUpStatData[curLevel];
-
-                expBar.fillAmount = (float)curExp / newLevelData.ChaLevelPoint;
-
+                curExp = finalExp;
                 _classLevelText.text = $"{curLevel}";
-                _currentEXP.text = $"{curExp} / {newLevelData.ChaLevelPoint}";
-
-                yield return new WaitForSeconds(0.01f);
+                _currentEXP.text = $"{curExp} / {levelData.ChaLevelPoint}";
+                GameManager.Instance.CharacterData.SetCharExp(chaKey.ChaEnName, curExp);
             }
+
+            GameManager.Instance.CharacterData.SetCharLevel(chaKey.ChaEnName, curLevel);
+            _coin.SubtractRecipeItem(selectedItem, selectedItemUseCount);
+
+            // 30레벨 도달 시 처리
+            if (curLevel >= 30)
+            {
+                int leftoverExp = finalExp;
+
+                int masterChefCount = leftoverExp / 20000;
+                leftoverExp %= 20000;
+                int fineDiningCount = leftoverExp / 5000;
+                leftoverExp %= 5000;
+                int beekCount = leftoverExp / 1000;
+                leftoverExp %= 1000; // 1000 미만은 버림
+
+                if (masterChefCount > 0) _coin.AddRecipeItem("masterChefRecipeBook", masterChefCount);
+                if (fineDiningCount > 0) _coin.AddRecipeItem("fineDiningRecipeBook", fineDiningCount);
+                if (beekCount > 0) _coin.AddRecipeItem("beeksRecipeBook", beekCount);
+
+                // DB 경험치는 0으로 초기화
+                GameManager.Instance.CharacterData.SetCharExp(chaKey.ChaEnName, 0);
+
+                // UI 처리
+                _classLevelText.text = "30";
+                _currentEXP.text = "MAX";
+                expBar.fillAmount = 0f;
+            }
+
+            // 버튼 활성화
             beekBtn.interactable = true;
             fineDiningBtn.interactable = true;
             masterChefBtn.interactable = true;
+            backButton.interactable = true;
         }
+
+
         private void BackButtonClicked()
         {
             StopAllCoroutines();
